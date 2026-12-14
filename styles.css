@@ -226,5 +226,3 @@
 @container (height < 3.25rem) or (width < 3.25rem) {
 	.lh-session-cheat-sheets .sheet-jump { display: none; }
 }
-
-/* 0.8.0 surface only. Keep the host-owned Close button clear. */

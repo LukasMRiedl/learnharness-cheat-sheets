@@ -70,7 +70,7 @@ async function host(t, disk, blocked) {
 			items.set(item.id, item);
 			return () => items.delete(item.id);
 		},
-		placeAction(placement) { if (blocked === "answers" && placement.location === "assistant-answer") throw new Error("Old action placements"); placements.push(placement); return () => placements.splice(placements.indexOf(placement), 1); },
+		placeAction(placement) { assert.equal(placement.location, "top-bar", "this host exposes no answer placements"); placements.push(placement); return () => placements.splice(placements.indexOf(placement), 1); },
 		registerSidePanel(panel) {
 			panels.push(panel);
 			return {
@@ -132,7 +132,7 @@ async function host(t, disk, blocked) {
 		ctx.ui.openSurface = () => assert.fail("Cannot fall back to a floating cover");
 	}
 	if (blocked) {
-		await assert.rejects(activate(ctx), /requires a LearnHarness development build with #1423 .* #1424 .* and #1401 /);
+		await assert.rejects(activate(ctx), /requires a LearnHarness development build with #1423 .* and #1424 /);
 		assert.deepEqual([actions.size, placements.length, panels.length, calls.length], [0, 0, 0, 0]);
 		assert.equal(state.selection, null);
 		life.abort();
@@ -143,10 +143,6 @@ async function host(t, disk, blocked) {
 	return {
 		actions, placements, panels, openings, calls, state, life, records, target, view, dispose, items,
 		topBar: () => placements.filter(row => row.location === "top-bar"),
-		answer(markdown, options = {}) {
-			return actions.get("append-tutor-answer").run({ sessionId, kind: "teaching", placement: "assistant-answer", surface: "assistant-answer",
-				signal: life.signal, surfaceTarget: target, answer: { markdown, messageId: "m1", partId: "p1" }, ...options });
-		},
 		button: label => buttons.findLast(item => item.props.label === label)?.props,
 		select(text, markdown = text, signal = life.signal) {
 			return state.selection.run({ sessionId, text, markdown, signal, kind: "teaching", surfaceTarget: target });
@@ -217,14 +213,13 @@ test("keeps all three floating actions mounted across scrolling and mode changes
 	hasStableTools("Edit");
 });
 
-test("places the assistant-answer and top-bar actions and opens a native companion", async t => {
+test("registers only a top-bar opener and selection action; opens a native companion", async t => {
 	const f = await host(t);
 	assert.deepEqual(f.placements.map(({ location, sessions }) => ({ location, sessions })), [
-		{ location: "assistant-answer", sessions: ["teaching", "practice"] },
 		{ location: "top-bar", sessions: ["teaching", "practice"] },
 	]);
 	assert.equal(f.panels[0].title, "Cheat sheet");
-	assert.equal(f.actions.get("append-tutor-answer").name, "Add this answer to cheat sheet");
+	assert.deepEqual([...f.actions.keys()], ["open-cheat-sheet"]);
 	assert.equal(f.state.selection.name, "Add to cheat sheet");
 	const open = f.actions.get("open-cheat-sheet");
 	open.run({ surface: "plugin-view", surfaceTarget: f.target });
@@ -233,17 +228,17 @@ test("places the assistant-answer and top-bar actions and opens a native compani
 	assert.deepEqual(f.openings, [f.target]);
 });
 
-test("appends answer and selected Markdown in order; does not store unformatted selections", async t => {
+test("appends formatted selections in order; does not store unformatted selections", async t => {
 	const f = await host(t);
 	const gate = deferred();
 	f.state.hold = (op, payload) => op === "append" && payload.markdown === "# Answer" ? gate.promise : undefined;
-	const answer = f.answer("# Answer");
+	const first = f.select("Heading", "# Answer");
 	const formatted = f.select("Selected text", "**Selected** text");
 	await assert.rejects(f.select("Rendered text", null), /Formatted Markdown is unavailable/);
 	await setImmediate();
 	assert.deepEqual(f.calls.map(row => row.op), ["append"]);
 	gate.resolve();
-	await Promise.all([answer, formatted]);
+	await Promise.all([first, formatted]);
 	assert.deepEqual(f.calls, [
 		{ op: "append", payload: { sessionId, markdown: "# Answer" } },
 		{ op: "append", payload: { sessionId, markdown: "**Selected** text" } },
@@ -251,7 +246,7 @@ test("appends answer and selected Markdown in order; does not store unformatted 
 	assert.equal(f.openings.length, 0);
 	assert.equal(f.records.get(sessionId), "# Answer\n\n---\n\n**Selected** text\n");
 	f.life.abort();
-	await f.answer("late", { signal: AbortSignal.abort() });
+	await f.select("late", "Late", AbortSignal.abort());
 	await f.select("late");
 	assert.equal(f.calls.length, 2);
 });
@@ -827,7 +822,7 @@ test("stable ID keeps unaltered Markdown and floating display-only controls", as
 	assert.equal(p.editor.value, source);
 	assert.equal(f.records.get(sessionId), source);
 	p.close();
-	assert.deepEqual(f.placements.map(row => row.location), ["assistant-answer", "top-bar"]);
+	assert.deepEqual(f.placements.map(row => row.location), ["top-bar"]);
 });
 
 test("a protected draft never replaces the saved note on panel close or export", async t => {
@@ -1111,7 +1106,7 @@ test("preview transfer follows asynchronous layout but yields to scrolling, typi
 	assert.equal(m.jump.hidden, true);
 });
 
-for (const missing of ["stock", "records", "answers"]) {
+for (const missing of ["stock", "records"]) {
 	test("fails closed and leaves no UI or learning-data calls without " + missing, async t => {
 		await host(t, undefined, missing);
 	});

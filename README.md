@@ -1,22 +1,21 @@
 # Session Cheat Sheets
 
-Keep a separate Markdown cheat sheet for each Teaching or Practice session in [LearnHarness](https://github.com/amosblomqvist/learnharness). Open your notes beside the chat, collect a useful answer with one click, and export a copy for revision. The plugin does not make model calls.
+Keep a separate Markdown cheat sheet for each Teaching or Practice session in [LearnHarness](https://github.com/amosblomqvist/learnharness). Open your notes beside the chat, collect the useful passages you highlight, and export a copy for revision. The plugin does not make model calls.
 
 I built this plugin from [JoaoLuz-pixel's original Cheat Sheets feature](https://github.com/amosblomqvist/learnharness/discussions/965#discussioncomment-20387674). Thank you, João, for the implementation and the idea of keeping notes with the lesson.
 
 ## Install the development preview
 
-**The official LearnHarness app does not support this preview.** It needs a development build with these three Plugin API changes:
+**The official LearnHarness app does not support this preview.** It needs a development build with these two Plugin API changes:
 
 | LearnHarness PR | What the plugin uses |
 | --- | --- |
 | [#1423](https://github.com/amosblomqvist/learnharness/pull/1423) | Add selected passages as Markdown, preserving supported formatting. |
 | [#1424](https://github.com/amosblomqvist/learnharness/pull/1424) | Keep notes and recovery drafts in host-managed storage for each session. |
-| [#1401](https://github.com/amosblomqvist/learnharness/pull/1401) | Put a + button next to eligible tutor answers and add the clicked answer. |
 
 The prerelease is not listed in Community plugins. The separate deletion callback (#1425) and plugin slash commands (#1400) are not required. The preview uses LearnHarness's native registered side panel. See [the tested development host](HOST.md) for exact revisions.
 
-1. Download `session-cheat-sheets-0.4.1.zip` from the [v0.4.1 prerelease](https://github.com/LukasMRiedl/learnharness-cheat-sheets/releases/tag/v0.4.1), not GitHub's "Source code" archive.
+1. Download `session-cheat-sheets-0.4.2.zip` from the [v0.4.2 prerelease](https://github.com/LukasMRiedl/learnharness-cheat-sheets/releases/tag/v0.4.2), not GitHub's "Source code" archive.
 2. In your compatible development build, use **Settings → Community plugins** to open its plugins folder. Close LearnHarness before extracting. The path should be `<plugins>/session-cheat-sheets/dist/manifest.json`, with no extra enclosing directory.
 3. Reopen LearnHarness, refresh the list and enable **Session Cheat Sheets**. Community plugins run as trusted local code, not in a sandbox; review the source before enabling one.
 
@@ -25,7 +24,7 @@ For an update from an existing **managed-storage** build, export any important s
 ## Use it
 
 - In a Teaching or Practice session, choose **Cheat sheet** from the top bar or **More plugin actions**.
-- Press **+** beside the settled answer you want to collect, or highlight a passage and choose **Add to cheat sheet**. If the host cannot reconstruct a particular selection as Markdown, nothing is saved. Try a smaller passage or the answer's + button.
+- Highlight a passage and choose **Add to cheat sheet**. If the host cannot reconstruct it as Markdown, nothing is saved. Try selecting a smaller passage.
 - Use **Find** to search the sheet, the down arrow to jump to the end, and **Edit** or **Preview** to switch modes without losing your place.
 - Use **More** to export Markdown, Word or PDF. PDF export is A4 and runs locally, with selectable prose, tables and code. Formulas use vector outlines and may not be selectable. Images become descriptions rather than being fetched for the PDF. For very long sheets or unsupported math, use Markdown instead.
 

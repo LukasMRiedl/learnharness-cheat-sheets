@@ -9,11 +9,11 @@ const SESSIONS = ["teaching", "practice"] as const;
 const CONFLICT = "The sheet changed elsewhere. Download your draft or use the saved version.";
 const RECOVERED = "Recovered an unsaved draft. Retry save or download a copy.";
 const TOO_LARGE = "The draft exceeds 2 MiB. Shorten it before saving.";
-const PLUS = '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14m-7-7h14"/></svg>';
 
 function lineIcon(path: string) {
 	return '<svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="' + path + '"/></svg>';
 }
+const bookmark = lineIcon("M6 4h12v16l-6-4-6 4z");
 const pencil = lineIcon("M14 5l5 5M3 21l5-1L21 7a2 2 0 0 0 0-3l-1-1a2 2 0 0 0-3 0L4 16z");
 const eye = lineIcon("M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12ZM15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0");
 const magnifier = lineIcon("M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0Zm-2 5 6 6");
@@ -496,7 +496,7 @@ function section(ctx: PluginFrontendContext, view: PluginSessionViewContext, she
 	editor.setAttribute("aria-label", "Edit Markdown");
 	const empty = document.createElement("p");
 	empty.className = "sheet-empty";
-	empty.textContent = "This sheet is empty. Add a tutor answer with +, select a passage and choose Add to cheat sheet, or use Edit to write notes.";
+	empty.textContent = "This sheet is empty. Select a passage and choose Add to cheat sheet, or use Edit to write notes.";
 	viewport.append(controls, empty, preview, editor, jump);
 	content.append(status, recovery, viewport);
 	root.append(content);
@@ -819,8 +819,6 @@ export async function activate(ctx: PluginFrontendContext) {
 		}
 		return restore;
 	}
-	// Register the assistant-answer placement before creating chat UI. Older hosts
-	// reject this unknown location; remove the unplaced action and stop activation.
 	const removeHandlers: Array<() => void> = [];
 	let invocation = 0;
 	type Origin = Pick<PluginSelection, "signal" | "sessionId" | "kind" | "surfaceTarget">;
@@ -842,16 +840,6 @@ export async function activate(ctx: PluginFrontendContext) {
 		if (typeof window !== "undefined") window.removeEventListener("beforeunload", beforeUnload);
 	}
 	try {
-		removeHandlers.push(ctx.registerAction({
-			id: "append-tutor-answer", name: "Add this answer to cheat sheet", icon: PLUS,
-			async run(context) {
-				if (context.surface !== "assistant-answer" || context.placement !== "assistant-answer" || context.signal.aborted) return;
-				await append(context.answer.markdown, context);
-			},
-		}));
-		try {
-			removeHandlers.push(ctx.placeAction({ id: "add-answer", actionId: "append-tutor-answer", location: "assistant-answer", sessions: [...SESSIONS] }));
-		} catch (error) { throw new Error(UNSUPPORTED, { cause: error }); }
 		const panel = ctx.registerSidePanel({
 			id: "cheat-sheet", title: "Cheat sheet",
 			mount(container, context) {
@@ -870,11 +858,11 @@ export async function activate(ctx: PluginFrontendContext) {
 		}));
 		receipt = selectionReceipt(ctx, panel, visible => { showingReceipt = visible; syncOpener(); });
 		removeHandlers.push(ctx.registerSelectionAction({
-			id: "append-tutor-selection", name: "Add to cheat sheet", icon: PLUS,
+			id: "append-tutor-selection", name: "Add to cheat sheet", icon: bookmark,
 			async run(selection) {
 				if (selection.signal.aborted || ctx.signal.aborted || stopping) return;
 				if (typeof selection.markdown !== "string" || !selection.markdown.trim()) {
-					throw new Error("Formatted Markdown is unavailable for this selection. Select a smaller passage or use the + button on the answer.");
+					throw new Error("Formatted Markdown is unavailable for this selection. Try selecting a smaller passage.");
 				}
 				await append(selection.markdown, selection);
 			},
