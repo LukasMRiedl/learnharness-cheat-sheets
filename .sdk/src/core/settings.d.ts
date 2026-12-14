@@ -31,7 +31,7 @@ import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
 import type { CacheRetention } from "@earendil-works/pi-ai";
 import type { ModelRole } from "../../config.ts";
 import { type SearchEngineId } from "./search.ts";
-import { type DictationLanguage } from "./dictation.ts";
+import { type DictationEngineId, type DictationLanguage, type GroqDictationModel } from "./dictation.ts";
 import { type FileAccessSettings } from "./file-access.ts";
 import { type AppearanceColorOverrides } from "./themes.ts";
 /** The schema version this code understands. Bump ONLY for breaking shape
@@ -235,8 +235,14 @@ export interface GeneralSettings {
 }
 /** One app-wide dictation preference, shared by every composer. */
 export interface DictationSettings {
+    /** Absent preserves existing Deepgram setups; selection is never inferred from other keys. */
+    engine?: DictationEngineId;
     language?: DictationLanguage;
+    customBaseUrl?: string;
+    customModel?: string;
+    groqModel?: GroqDictationModel;
 }
+export declare function sanitizeDictationSettings(raw: Record<string, unknown>): DictationSettings;
 /** Agent settings — everything about the non-conversation machinery. */
 export interface AgentSettings {
     /** Maximum simultaneous background-worker model requests (default 8).
@@ -427,6 +433,10 @@ export interface UserSettings {
     dictation?: DictationSettings;
     /** Explicit app-wide opt-in; absent/invalid is off, including older records. */
     claudeCode?: {
+        enabled?: boolean;
+    };
+    /** Explicit app-wide opt-in for Antigravity ACP CLI; absent/invalid is off. */
+    antigravity?: {
         enabled?: boolean;
     };
     agent?: AgentSettings;

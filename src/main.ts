@@ -1,5 +1,5 @@
-import type { Frontend } from "./compat.js";
-import type { PluginFrontendContext, PluginSessionViewContext } from "learnharness-plugin-api";
+import type { PluginFrontendContext, PluginSelection, PluginSessionViewContext } from "learnharness-plugin-api";
+import { UNSUPPORTED } from "./compatibility.js";
 import { readingPosition } from "./reading-position.js";
 import { replaceEditorText } from "./editor-landmark.js";
 import { selectionReceipt } from "./selection-receipt.js";
@@ -449,7 +449,7 @@ function trackSheetScroll(ctx: PluginFrontendContext, root: HTMLElement, preview
 	};
 }
 
-function section(ctx: Frontend, view: PluginSessionViewContext, sheet: Sheet, container: HTMLElement, signal: AbortSignal) {
+function section(ctx: PluginFrontendContext, view: PluginSessionViewContext, sheet: Sheet, container: HTMLElement, signal: AbortSignal) {
 	const root = document.createElement("section");
 	root.className = "lh-session-cheat-sheets";
 	const content = document.createElement("div");
@@ -496,9 +496,7 @@ function section(ctx: Frontend, view: PluginSessionViewContext, sheet: Sheet, co
 	editor.setAttribute("aria-label", "Edit Markdown");
 	const empty = document.createElement("p");
 	empty.className = "sheet-empty";
-	empty.textContent = ctx.registerSelectionAction
-		? "This cheat sheet is empty. Select text in the chat to add it, or use Edit to write your own notes."
-		: "Choose Edit to write notes or paste text from the chat. Each session has its own cheat sheet.";
+	empty.textContent = "This sheet is empty. Add a tutor answer with +, select a passage and choose Add to cheat sheet, or use Edit to write notes.";
 	viewport.append(controls, empty, preview, editor, jump);
 	content.append(status, recovery, viewport);
 	root.append(content);
@@ -767,7 +765,15 @@ function section(ctx: Frontend, view: PluginSessionViewContext, sheet: Sheet, co
 	};
 }
 
-export function activate(ctx: Frontend) {
+export async function activate(ctx: PluginFrontendContext) {
+	if (typeof ctx.registerSidePanel !== "function" || typeof ctx.registerSelectionAction !== "function") throw new Error(UNSUPPORTED);
+	try {
+		if (await ctx.call("compatibility") !== true) throw new Error(UNSUPPORTED);
+	} catch (error) {
+		ctx.signal.throwIfAborted();
+		throw new Error(UNSUPPORTED, { cause: error });
+	}
+	ctx.signal.throwIfAborted();
 	const sheets = new Map<string, Sheet>();
 	let guarded = false;
 	function beforeUnload(event: BeforeUnloadEvent) {
@@ -813,68 +819,70 @@ export function activate(ctx: Frontend) {
 		}
 		return restore;
 	}
-	const panel = ctx.registerSidePanel?.({
-		id: "cheat-sheet",
-		title: "Cheat sheet",
-		mount(container, context) {
-			if (context.surface !== "session" || context.signal.aborted) return;
-			const dispose = section(ctx, context.view, sheetFor(context.sessionId), container, context.signal);
-			const restore = replaceOpenerWhileMounted(context.signal);
-			return () => { restore(); dispose(); };
-		},
-	});
-	const unregisterOpen = ctx.registerAction({
-		id: "open-cheat-sheet",
-		name: "Cheat sheet",
-		run(context) {
-			if (context.surface !== "session" || ctx.signal.aborted || stopping) return;
-			if (panel) { panel.open(context.surfaceTarget); return; }
-			// 0.8.0: use the native, session-bound surface. Its own Close/Escape
-			// and navigation cleanup own the mount, never the main document.
-			const { surfaceTarget, view, sessionId } = context;
-			ctx.ui.openSurface(surfaceTarget, {
-				title: "Cheat sheet", background: "opaque",
-				content(slot, signal) {
-					if (signal.aborted) return;
-					const frame = slot.ownerDocument.createElement("div");
-					frame.className = "lh-session-cheat-sheets-cover";
-					const heading = slot.ownerDocument.createElement("h2");
-					heading.textContent = "Cheat sheet";
-					heading.tabIndex = -1;
-					heading.setAttribute("data-plugin-initial-focus", "");
-					frame.append(heading);
-					slot.append(frame);
-					const dispose = section(ctx, view, sheetFor(sessionId), frame, signal);
-					const restore = replaceOpenerWhileMounted(signal);
-					return () => { restore(); dispose(); frame.remove(); };
-				},
-			}, { signal: ctx.signal });
-		},
-	});
-	const receipt = panel ? selectionReceipt(ctx, panel, visible => { showingReceipt = visible; syncOpener(); }) : undefined;
-	syncOpener();
+	// Register the assistant-answer placement before creating chat UI. Older hosts
+	// reject this unknown location; remove the unplaced action and stop activation.
+	const removeHandlers: Array<() => void> = [];
 	let invocation = 0;
-	const unregisterSelection = ctx.registerSelectionAction?.({
-		id: "append-tutor-selection",
-		name: "Add to cheat sheet",
-		icon: PLUS,
-		async run(selection) {
-			const markdown = selection.markdown ?? selection.text;
-			if (stopping || selection.signal.aborted || ctx.signal.aborted || !markdown.trim()) return;
-			const current = ++invocation;
-			receipt?.clear();
-			const saved = await sheetFor(selection.sessionId).add(markdown, selection.signal);
-			if (saved && !stopping && current === invocation) receipt?.show(selection);
-		},
-	});
-	return () => {
+	type Origin = Pick<PluginSelection, "signal" | "sessionId" | "kind" | "surfaceTarget">;
+	let receipt: ReturnType<typeof selectionReceipt> | undefined;
+	async function append(markdown: string, origin: Origin) {
+		if (stopping || origin.signal.aborted || ctx.signal.aborted || !markdown.trim()) return;
+		const current = ++invocation;
+		receipt?.clear();
+		const saved = await sheetFor(origin.sessionId).add(markdown, origin.signal);
+		if (saved && !stopping && current === invocation) receipt?.show(origin);
+	}
+	function dispose() {
 		stopping = true;
 		receipt?.clear();
-		unregisterSelection?.();
 		syncOpener();
-		unregisterOpen();
-		panel?.dispose();
+		for (const remove of removeHandlers.reverse()) remove();
+		removeHandlers.length = 0;
 		sheets.clear();
 		if (typeof window !== "undefined") window.removeEventListener("beforeunload", beforeUnload);
-	};
+	}
+	try {
+		removeHandlers.push(ctx.registerAction({
+			id: "append-tutor-answer", name: "Add this answer to cheat sheet", icon: PLUS,
+			async run(context) {
+				if (context.surface !== "assistant-answer" || context.placement !== "assistant-answer" || context.signal.aborted) return;
+				await append(context.answer.markdown, context);
+			},
+		}));
+		try {
+			removeHandlers.push(ctx.placeAction({ id: "add-answer", actionId: "append-tutor-answer", location: "assistant-answer", sessions: [...SESSIONS] }));
+		} catch (error) { throw new Error(UNSUPPORTED, { cause: error }); }
+		const panel = ctx.registerSidePanel({
+			id: "cheat-sheet", title: "Cheat sheet",
+			mount(container, context) {
+				if (context.surface !== "session" || context.signal.aborted) return;
+				const unmount = section(ctx, context.view, sheetFor(context.sessionId), container, context.signal);
+				const restore = replaceOpenerWhileMounted(context.signal);
+				return () => { restore(); unmount(); };
+			},
+		});
+		removeHandlers.push(() => panel.dispose());
+		removeHandlers.push(ctx.registerAction({
+			id: "open-cheat-sheet", name: "Cheat sheet",
+			run(context) {
+				if (context.surface === "session" && !ctx.signal.aborted && !stopping) panel.open(context.surfaceTarget);
+			},
+		}));
+		receipt = selectionReceipt(ctx, panel, visible => { showingReceipt = visible; syncOpener(); });
+		removeHandlers.push(ctx.registerSelectionAction({
+			id: "append-tutor-selection", name: "Add to cheat sheet", icon: PLUS,
+			async run(selection) {
+				if (selection.signal.aborted || ctx.signal.aborted || stopping) return;
+				if (typeof selection.markdown !== "string" || !selection.markdown.trim()) {
+					throw new Error("Formatted Markdown is unavailable for this selection. Select a smaller passage or use the + button on the answer.");
+				}
+				await append(selection.markdown, selection);
+			},
+		}));
+		syncOpener();
+		return dispose;
+	} catch (error) {
+		dispose();
+		throw error;
+	}
 }

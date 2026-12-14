@@ -1,15 +1,17 @@
-import type { Frontend, Selection, Panel } from "./compat.js";
+import type { PluginFrontendContext, PluginSelection, PluginSidePanelRegistration } from "learnharness-plugin-api";
+
+type Source = Pick<PluginSelection, "signal" | "sessionId" | "kind" | "surfaceTarget">;
 
 // The host has no toast API. Temporarily reuse the opener's space; never
 // attach to the transcript or hold onto a selection's text after the write.
 export function selectionReceipt(
-	ctx: Frontend,
-	panel: Panel,
+	ctx: PluginFrontendContext,
+	panel: PluginSidePanelRegistration,
 	setVisible: (visible: boolean) => void,
 ) {
 	let dismiss: (() => void) | undefined;
 
-	function show({ signal, sessionId, kind, surfaceTarget }: Selection) {
+	function show({ signal, sessionId, kind, surfaceTarget }: Source) {
 		if (signal.aborted || ctx.signal.aborted || !ctx.registerTopBarItem) return;
 		dismiss?.();
 		const lifetime = AbortSignal.any([signal, ctx.signal]);

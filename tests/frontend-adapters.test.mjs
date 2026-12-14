@@ -34,7 +34,7 @@ function deferred() {
 
 const { activate: startBackend } = createRequire(import.meta.url)("../dist/backend.cjs");
 
-function host(t, disk, stock = false) {
+async function host(t, disk, blocked) {
 	const actions = new Map(), placements = [], panels = [], openings = [], calls = [], buttons = [];
 	const items = new Map();
 	const records = new Map();
@@ -70,7 +70,7 @@ function host(t, disk, stock = false) {
 			items.set(item.id, item);
 			return () => items.delete(item.id);
 		},
-		placeAction(placement) { placements.push(placement); return () => placements.splice(placements.indexOf(placement), 1); },
+		placeAction(placement) { if (blocked === "answers" && placement.location === "assistant-answer") throw new Error("Old action placements"); placements.push(placement); return () => placements.splice(placements.indexOf(placement), 1); },
 		registerSidePanel(panel) {
 			panels.push(panel);
 			return {
@@ -80,6 +80,7 @@ function host(t, disk, stock = false) {
 		},
 		registerSelectionAction(action) { state.selection = action; return () => { state.selection = null; }; },
 		async call(op, payload) {
+			if (op === "compatibility") { if (blocked === "records") throw new Error("Managed storage unavailable"); return disk ? handlers.get(op)() : true; }
 			calls.push({ op, payload });
 			await state.hold?.(op, payload);
 			if (disk) {
@@ -125,26 +126,29 @@ function host(t, disk, stock = false) {
 			},
 		},
 	};
-	if (stock) {
+	if (blocked === "stock") {
 		delete ctx.registerSidePanel;
-		delete ctx.registerTopBarItem;
 		delete ctx.registerSelectionAction;
-		ctx.ui.openSurface = (token, spec, options) => {
-			assert.equal(options.signal, life.signal);
-			assert.equal(token, target);
-			assert.equal(spec.title, "Cheat sheet");
-			const scope = new AbortController();
-			const clean = spec.content(document.querySelector("main"), scope.signal);
-			state.close = () => { scope.abort(); clean(); };
-			return { dispose: state.close };
-		};
+		ctx.ui.openSurface = () => assert.fail("Cannot fall back to a floating cover");
 	}
-	const dispose = activate(ctx);
+	if (blocked) {
+		await assert.rejects(activate(ctx), /requires a LearnHarness development build with #1423 .* #1424 .* and #1401 /);
+		assert.deepEqual([actions.size, placements.length, panels.length, calls.length], [0, 0, 0, 0]);
+		assert.equal(state.selection, null);
+		life.abort();
+		return;
+	}
+	const dispose = await activate(ctx);
 	t.after(() => { life.abort(); dispose(); });
 	return {
 		actions, placements, panels, openings, calls, state, life, records, target, view, dispose, items,
+		topBar: () => placements.filter(row => row.location === "top-bar"),
+		answer(markdown, options = {}) {
+			return actions.get("append-tutor-answer").run({ sessionId, kind: "teaching", placement: "assistant-answer", surface: "assistant-answer",
+				signal: life.signal, surfaceTarget: target, answer: { markdown, messageId: "m1", partId: "p1" }, ...options });
+		},
 		button: label => buttons.findLast(item => item.props.label === label)?.props,
-		select(text, markdown, signal = life.signal) {
+		select(text, markdown = text, signal = life.signal) {
 			return state.selection.run({ sessionId, text, markdown, signal, kind: "teaching", surfaceTarget: target });
 		},
 	};
@@ -184,7 +188,7 @@ async function mount(t, f) {
 
 test("keeps all three floating actions mounted across scrolling and mode changes", async t => {
 	const { window } = documentFixture(t);
-	const f = host(t);
+	const f = await host(t);
 	f.records.set(sessionId, "# Notes\n\n" + "Long paragraph.\n\n".repeat(90));
 	const { root, preview, editor } = await mount(t, f);
 	const viewport = root.querySelector(".sheet-viewport");
@@ -213,13 +217,14 @@ test("keeps all three floating actions mounted across scrolling and mode changes
 	hasStableTools("Edit");
 });
 
-test("places native session actions and opens a registered companion from the top bar", t => {
-	const f = host(t);
+test("places the assistant-answer and top-bar actions and opens a native companion", async t => {
+	const f = await host(t);
 	assert.deepEqual(f.placements.map(({ location, sessions }) => ({ location, sessions })), [
+		{ location: "assistant-answer", sessions: ["teaching", "practice"] },
 		{ location: "top-bar", sessions: ["teaching", "practice"] },
 	]);
 	assert.equal(f.panels[0].title, "Cheat sheet");
-	assert.equal(f.actions.has("append-tutor-answer"), false);
+	assert.equal(f.actions.get("append-tutor-answer").name, "Add this answer to cheat sheet");
 	assert.equal(f.state.selection.name, "Add to cheat sheet");
 	const open = f.actions.get("open-cheat-sheet");
 	open.run({ surface: "plugin-view", surfaceTarget: f.target });
@@ -228,27 +233,27 @@ test("places native session actions and opens a registered companion from the to
 	assert.deepEqual(f.openings, [f.target]);
 });
 
-test("appends only admitted Markdown or fallback selection text in order while closed", async t => {
-	const f = host(t);
+test("appends answer and selected Markdown in order; does not store unformatted selections", async t => {
+	const f = await host(t);
 	const gate = deferred();
 	f.state.hold = (op, payload) => op === "append" && payload.markdown === "# Answer" ? gate.promise : undefined;
-	const answer = f.select("# Answer");
+	const answer = f.answer("# Answer");
 	const formatted = f.select("Selected text", "**Selected** text");
-	const fallback = f.select("Rendered text");
+	await assert.rejects(f.select("Rendered text", null), /Formatted Markdown is unavailable/);
 	await setImmediate();
 	assert.deepEqual(f.calls.map(row => row.op), ["append"]);
 	gate.resolve();
-	await Promise.all([answer, formatted, fallback]);
+	await Promise.all([answer, formatted]);
 	assert.deepEqual(f.calls, [
 		{ op: "append", payload: { sessionId, markdown: "# Answer" } },
 		{ op: "append", payload: { sessionId, markdown: "**Selected** text" } },
-		{ op: "append", payload: { sessionId, markdown: "Rendered text" } },
 	]);
 	assert.equal(f.openings.length, 0);
-	assert.equal(f.records.get(sessionId), "# Answer\n\n---\n\n**Selected** text\n\n---\n\nRendered text\n");
+	assert.equal(f.records.get(sessionId), "# Answer\n\n---\n\n**Selected** text\n");
 	f.life.abort();
+	await f.answer("late", { signal: AbortSignal.abort() });
 	await f.select("late");
-	assert.equal(f.calls.length, 3);
+	assert.equal(f.calls.length, 2);
 });
 
 function mountReceipt(f, surfaceTarget = f.target) {
@@ -269,19 +274,19 @@ function mountReceipt(f, surfaceTarget = f.target) {
 test("Added · Open appears after the real backend commits, not before, and uses the exact page", async t => {
 	documentFixture(t);
 	const disk = new Map();
-	const f = host(t, disk);
+	const f = await host(t, disk);
 	const gate = deferred();
 	f.state.hold = op => op === "append" && gate.promise;
 	const pending = f.select("Formula", "**Formula**");
 	await setImmediate();
 	assert.equal(f.items.size, 0);
-	assert.equal(f.placements.length, 1);
+	assert.equal(f.topBar().length, 1);
 	assert.equal(disk.size, 0);
 	gate.resolve();
 	await pending;
 	assert.equal(disk.get(sessionId).markdown, "**Formula**\n");
 	assert.equal(f.items.size, 1);
-	assert.equal(f.placements.length, 0);
+	assert.equal(f.topBar().length, 0);
 	assert.deepEqual(f.openings, []);
 	const wrong = mountReceipt(f, Object.freeze({}));
 	assert.equal(wrong.slot.textContent, "");
@@ -299,14 +304,14 @@ test("Added · Open appears after the real backend commits, not before, and uses
 	row.close();
 	const panel = await mount(t, f);
 	assert.equal(panel.preview.textContent, "**Formula**\n");
-	assert.equal(f.placements.length, 0);
+	assert.equal(f.topBar().length, 0);
 	panel.close();
-	assert.equal(f.placements.length, 1);
+	assert.equal(f.topBar().length, 1);
 });
 
 test("page expiry during or after append, stale targets and cleanup never open another lesson", async t => {
 	documentFixture(t);
-	const f = host(t);
+	const f = await host(t);
 	const gate = deferred();
 	const leaving = new AbortController();
 	f.state.hold = () => gate.promise;
@@ -322,7 +327,7 @@ test("page expiry during or after append, stale targets and cleanup never open a
 	page.abort();
 	previous.open.click();
 	assert.equal(f.items.size, 0);
-	assert.equal(f.placements.length, 1);
+	assert.equal(f.topBar().length, 1);
 	await f.select("Different view");
 	const other = mountReceipt(f);
 	const sameLessonNewPage = { ...other.context.readContext(), surfaceTarget: Object.freeze({}) };
@@ -340,7 +345,7 @@ test("page expiry during or after append, stale targets and cleanup never open a
 test("receipt survives a move to More, pauses for keyboard focus and retires without duplicating openers", async t => {
 	documentFixture(t);
 	t.mock.timers.enable({ apis: ["setTimeout"] });
-	const f = host(t);
+	const f = await host(t);
 	const panel = await mount(t, f);
 	await f.select("First");
 	const row = mountReceipt(f);
@@ -357,21 +362,21 @@ test("receipt survives a move to More, pauses for keyboard focus and retires wit
 	assert.equal(f.items.size, 1);
 	t.mock.timers.tick(1);
 	assert.equal(f.items.size, 0);
-	assert.equal(f.placements.length, 0);
+	assert.equal(f.topBar().length, 0);
 	more.open.click();
 	more.close();
 	await f.select("Second");
 	panel.close();
-	assert.equal(f.placements.length, 0);
+	assert.equal(f.topBar().length, 0);
 	t.mock.timers.tick(6000);
-	assert.equal(f.placements.length, 1);
+	assert.equal(f.topBar().length, 1);
 	assert.deepEqual(f.openings, []);
 });
 
 test("a failed addition or recovery copy never announces Added or silently promotes a draft", async t => {
 	documentFixture(t);
 	const disk = new Map([[sessionId, { version: 1, markdown: "Original" }]]);
-	const f = host(t, disk);
+	const f = await host(t, disk);
 	const panel = await mount(t, f);
 	f.state.hold = op => { if (op === "save") throw new Error("Transport failed"); };
 	await assert.rejects(() => f.select("For later"), /Transport failed/);
@@ -384,7 +389,7 @@ test("a failed addition or recovery copy never announces Added or silently promo
 	panel.close();
 	assert.deepEqual(disk.get(sessionId), copy);
 	assert.equal(f.items.size, 0);
-	const closed = host(t, disk);
+	const closed = await host(t, disk);
 	await assert.rejects(() => closed.select("Another"), /recovered draft/);
 	assert.equal(closed.items.size, 0);
 	assert.deepEqual(disk.get(sessionId), copy);
@@ -392,7 +397,7 @@ test("a failed addition or recovery copy never announces Added or silently promo
 
 test("coalesced edits removing the addition and failed follow-ups leave no false receipt", async t => {
 	documentFixture(t);
-	const f = host(t);
+	const f = await host(t);
 	const panel = await mount(t, f);
 	f.button("Edit").onClick();
 	const pending = f.select("Never persisted");
@@ -408,17 +413,17 @@ test("coalesced edits removing the addition and failed follow-ups leave no false
 });
 
 test("an unavailable receipt slot does not reject or repeat a committed append", async t => {
-	const f = host(t, new Map());
+	const f = await host(t, new Map());
 	f.state.rejectItem = true;
 	await f.select("Once");
 	assert.deepEqual(f.calls.map(c => c.op), ["append"]);
-	assert.equal(f.placements.length, 1);
+	assert.equal(f.topBar().length, 1);
 	assert.equal(f.items.size, 0);
 });
 
 test("updates an open editor immediately and serializes changes made during a save", async t => {
 	const { window } = documentFixture(t);
-	const f = host(t);
+	const f = await host(t);
 	f.records.set(sessionId, "Initial");
 	const p = await mount(t, f);
 	f.button("Edit").onClick();
@@ -452,7 +457,7 @@ test("updates an open editor immediately and serializes changes made during a sa
 
 test("preserves a failed or conflicting draft through close and remount", async t => {
 	const { window } = documentFixture(t);
-	const f = host(t);
+	const f = await host(t);
 	f.records.set(sessionId, "Base");
 	const p = await mount(t, f);
 	f.button("Edit").onClick();
@@ -489,7 +494,7 @@ test("preserves a failed or conflicting draft through close and remount", async 
 
 test("retries a transient save and offers only Markdown, Word and PDF", async t => {
 	const { window } = documentFixture(t);
-	const f = host(t);
+	const f = await host(t);
 	const files = [];
 	const original = document.createElement.bind(document);
 	t.mock.method(URL, "createObjectURL", blob => { files.push({ blob }); return "blob:test"; });
@@ -534,7 +539,7 @@ test("retries a transient save and offers only Markdown, Word and PDF", async t 
 
 test("finds across inline formatting, highlights all matches and navigates them", async t => {
 	const { window } = documentFixture(t);
-	const f = host(t);
+	const f = await host(t);
 	f.records.set(sessionId, "Sheet text");
 	f.state.renderMarkdown = (element, text) => {
 		if (text) element.innerHTML = "<p>A <strong>bold</strong> word.</p><p>Another bold word.</p>";
@@ -581,7 +586,7 @@ function closingWouldBeBlocked() {
 test("guards the first edit synchronously, coalesces in-flight edits, and reloads a fresh activation", async t => {
 	documentFixture(t);
 	const disk = new Map();
-	const f = host(t, disk);
+	const f = await host(t, disk);
 	const p = await mount(t, f);
 	assert.equal(closingWouldBeBlocked(), false);
 	f.button("Edit").onClick();
@@ -598,7 +603,7 @@ test("guards the first edit synchronously, coalesces in-flight edits, and reload
 	assert.deepEqual(f.calls.filter(c => c.op === "save").map(c => c.payload.markdown), ["A", "ABCD"]);
 	assert.equal(closingWouldBeBlocked(), false);
 	f.life.abort(); f.dispose();
-	const restarted = host(t, disk);
+	const restarted = await host(t, disk);
 	const restored = await mount(t, restarted);
 	assert.equal(restored.preview.textContent, "ABCD");
 	assert.equal(restored.status.textContent, "Saved");
@@ -607,7 +612,7 @@ test("guards the first edit synchronously, coalesces in-flight edits, and reload
 test("a stale write and later keystrokes survive a full restart without overwriting the winner", async t => {
 	documentFixture(t);
 	const disk = new Map([[sessionId, { version: 1, markdown: "Original" }]]);
-	const f = host(t, disk);
+	const f = await host(t, disk);
 	const p = await mount(t, f);
 	f.button("Edit").onClick();
 	const gate = deferred();
@@ -623,7 +628,7 @@ test("a stale write and later keystrokes survive a full restart without overwrit
 	assert.equal(closingWouldBeBlocked(), false);
 	f.life.abort(); p.close(); f.dispose();
 
-	const g = host(t, disk);
+	const g = await host(t, disk);
 	const restored = await mount(t, g);
 	assert.equal(restored.editor.value, "Last proposal");
 	assert.equal(restored.editor.hidden, false);
@@ -653,7 +658,7 @@ test("a stale write and later keystrokes survive a full restart without overwrit
 test("a transport failure checkpoints the draft and manual retry restores regular storage", async t => {
 	documentFixture(t);
 	const disk = new Map();
-	const f = host(t, disk);
+	const f = await host(t, disk);
 	const p = await mount(t, f);
 	f.button("Edit").onClick();
 	f.state.hold = op => { if (op === "save") throw new Error("Save transport failed"); };
@@ -664,7 +669,7 @@ test("a transport failure checkpoints the draft and manual retry restores regula
 	assert.equal(closingWouldBeBlocked(), false);
 	assert.match(p.status.textContent, /transport failed/);
 	f.life.abort(); p.close(); f.dispose();
-	const g = host(t, disk);
+	const g = await host(t, disk);
 	const restored = await mount(t, g);
 	assert.match(restored.status.textContent, /Recovered/);
 	assert.equal(restored.editor.value, "My draft");
@@ -676,7 +681,7 @@ test("a transport failure checkpoints the draft and manual retry restores regula
 test("a lost acknowledgement on save or clear is read back without replay or a ghost draft", async t => {
 	documentFixture(t);
 	const disk = new Map();
-	const f = host(t, disk);
+	const f = await host(t, disk);
 	const p = await mount(t, f);
 	f.button("Edit").onClick();
 	f.state.after = op => { if (op === "save") throw new Error("Response lost"); };
@@ -698,7 +703,7 @@ test("a lost acknowledgement on save or clear is read back without replay or a g
 test("a disconnected backend keeps the close guard and local draft until confirmation", async t => {
 	documentFixture(t);
 	const disk = new Map();
-	const f = host(t, disk);
+	const f = await host(t, disk);
 	const p = await mount(t, f);
 	f.button("Edit").onClick();
 	f.state.hold = () => { throw new Error("Offline"); };
@@ -717,7 +722,7 @@ test("a disconnected backend keeps the close guard and local draft until confirm
 test("lost conflict response plus missed read-back does not duplicate recovery on retry", async t => {
 	documentFixture(t);
 	const disk = new Map([[sessionId, { version: 1, markdown: "Original" }]]);
-	const f = host(t, disk);
+	const f = await host(t, disk);
 	const p = await mount(t, f);
 	f.button("Edit").onClick();
 	disk.set(sessionId, { version: 1, markdown: "Other window" });
@@ -740,7 +745,7 @@ test("reverting to a protected draft during a replacement keeps the guard until 
 		version: 2, markdown: null,
 		drafts: [{ id: "f".repeat(32), markdown: "Old text", revision: revision(undefined) }],
 	}]]);
-	const f = host(t, disk);
+	const f = await host(t, disk);
 	const p = await mount(t, f);
 	const gate = deferred();
 	f.state.hold = op => op === "save" && gate.promise;
@@ -757,7 +762,7 @@ test("reverting to a protected draft during a replacement keeps the guard until 
 test("a draft above the limit stays downloadable and guarded without a backend write", async t => {
 	documentFixture(t);
 	const disk = new Map();
-	const f = host(t, disk);
+	const f = await host(t, disk);
 	const p = await mount(t, f);
 	f.button("Edit").onClick();
 	typeIn(p.editor, "A".repeat(2 * 1024 * 1024 + 1));
@@ -776,7 +781,7 @@ test("a draft above the limit stays downloadable and guarded without a backend w
 test("a stale read-back locks the editor before a slow recovery request", async t => {
 	documentFixture(t);
 	const disk = new Map([[sessionId, { version: 1, markdown: "Original" }]]);
-	const f = host(t, disk);
+	const f = await host(t, disk);
 	const p = await mount(t, f);
 	f.button("Edit").onClick();
 	const gate = deferred();
@@ -798,7 +803,7 @@ test("a stale read-back locks the editor before a slow recovery request", async 
 });
 test("stable ID keeps unaltered Markdown and floating display-only controls", async t => {
 	documentFixture(t);
-	const f = host(t);
+	const f = await host(t);
 	const source = "# RC low-pass filter\n\nBody with **gain**.";
 	f.records.set(sessionId, source);
 	const p = await mount(t, f);
@@ -811,7 +816,7 @@ test("stable ID keeps unaltered Markdown and floating display-only controls", as
 	assert.ok(p.editor.closest(".sheet-pane"));
 	assert.ok(p.preview.closest(".sheet-pane"));
 	assert.ok(!group.contains(p.preview), "actions remain separate from the note");
-	assert.equal(f.placements.length, 0, "the native panel replaces the opener while mounted");
+	assert.equal(f.topBar().length, 0, "the native panel replaces the opener while mounted");
 	assert.equal(p.preview.textContent, source, "the native renderer receives title and body");
 	assert.equal(f.button("Edit").title, "Edit");
 	assert.equal(f.button("More").title, "More");
@@ -822,7 +827,7 @@ test("stable ID keeps unaltered Markdown and floating display-only controls", as
 	assert.equal(p.editor.value, source);
 	assert.equal(f.records.get(sessionId), source);
 	p.close();
-	assert.deepEqual(f.placements.map(row=>row.location), ["top-bar"]);
+	assert.deepEqual(f.placements.map(row => row.location), ["assistant-answer", "top-bar"]);
 });
 
 test("a protected draft never replaces the saved note on panel close or export", async t => {
@@ -831,7 +836,7 @@ test("a protected draft never replaces the saved note on panel close or export",
 	const draft={id:"a".repeat(32),markdown:"Recovered but not yet selected",revision:revision(saved)};
 	const original={version:2,markdown:saved,drafts:[draft]};
 	const disk=new Map([[sessionId,structuredClone(original)]]);
-	const f=host(t,disk);
+	const f=await host(t,disk);
 	let p=await mount(t,f);
 	assert.match(p.status.textContent,/Recovered an unsaved draft/);
 	f.button("More").onClick();
@@ -897,7 +902,7 @@ function measuredSheet(t) {
 
 test("initial bottom follows late layout until reading starts; reveal and reopen rearm it", async t => {
 	const measure = measuredSheet(t);
-	const f = host(t);
+	const f = await host(t);
 	const read = deferred();
 	f.state.hold = op => op === "read" ? read.promise : undefined;
 	f.records.set(sessionId, "Long lesson\n\n".repeat(90));
@@ -947,7 +952,7 @@ test("initial bottom follows late layout until reading starts; reveal and reopen
 
 test("floating arrow is local, accessible, absent on short sheets and hidden near the end", async t => {
 	const measure = measuredSheet(t);
-	const f = host(t);
+	const f = await host(t);
 	f.records.set(sessionId, "Example");
 	const p = await mount(t, f);
 	const m = measure(p);
@@ -1002,7 +1007,7 @@ test("a recovered draft opens at the bottom without saving it or requiring a pre
 	const draft = { id: "c".repeat(32), markdown: "Unsaved note\n".repeat(70), revision: revision(saved) };
 	const original = { version: 2, markdown: saved, drafts: [draft] };
 	const disk = new Map([[sessionId, structuredClone(original)]]);
-	const f = host(t, disk);
+	const f = await host(t, disk);
 	const p = await mount(t, f);
 	const m = measure(p);
 	m.show();
@@ -1021,7 +1026,7 @@ test("a recovered draft opens at the bottom without saving it or requiring a pre
 
 test("Edit and Preview share scroll progress, with exact round trips through a short viewport", async t => {
 	const measure = measuredSheet(t);
-	const f = host(t);
+	const f = await host(t);
 	f.records.set(sessionId, "Study note\n\n".repeat(65));
 	const p = await mount(t, f);
 	const m = measure(p);
@@ -1057,7 +1062,7 @@ test("Edit and Preview share scroll progress, with exact round trips through a s
 
 test("preview transfer follows asynchronous layout but yields to scrolling, typing, Find and tab reveal", async t => {
 	const measure = measuredSheet(t);
-	const f = host(t);
+	const f = await host(t);
 	f.records.set(sessionId, "Example lesson\n\n".repeat(65));
 	const p = await mount(t, f);
 	const m = measure(p);
@@ -1106,27 +1111,8 @@ test("preview transfer follows asynchronous layout but yields to scrolling, typi
 	assert.equal(m.jump.hidden, true);
 });
 
-test("0.8.0 top bar: open native session surface, edit and reopen without side-panel or selection APIs", async t => {
-	const { document, window } = documentFixture(t);
-	const f = host(t, undefined, true);
-	assert.equal(f.state.selection, null);
-	assert.equal(f.panels.length, 0);
-	assert.equal(f.placements.length, 1);
-	const run = () => f.actions.get("open-cheat-sheet").run({
-		surface: "session", view: f.view, sessionId, surfaceTarget: f.target,
+for (const missing of ["stock", "records", "answers"]) {
+	test("fails closed and leaves no UI or learning-data calls without " + missing, async t => {
+		await host(t, undefined, missing);
 	});
-	run(); await setImmediate();
-	assert.equal(f.placements.length, 0);
-	assert.match(document.querySelector(".sheet-empty").textContent, /paste text/);
-	f.button("Edit").onClick();
-	const textarea = document.querySelector("textarea");
-	textarea.value = "# My sheet";
-	textarea.dispatchEvent(new window.Event("input"));
-	await setImmediate();
-	f.state.close();
-	assert.equal(f.placements.length, 1);
-	assert.equal(document.querySelector(".lh-session-cheat-sheets-cover"), null);
-	run(); await setImmediate();
-	assert.equal(document.querySelector(".sheet-preview").textContent, "# My sheet");
-	f.state.close();
-});
+}

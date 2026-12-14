@@ -1,5 +1,5 @@
-import { storage } from "./storage.js";
 import { createHash } from "node:crypto";
+import { requireSessionData } from "./compatibility.js";
 import type { PluginBackendContext } from "learnharness-plugin-api";
 import { isDraftId, isRecovery, isRevision, MAX_MARKDOWN_BYTES, previewAppend, type Recovery, type SheetSnapshot } from "./shared.js";
 
@@ -32,7 +32,8 @@ function request(input: unknown): Record<string, unknown> {
 function bytes(value: string): number { return Buffer.byteLength(value, "utf8"); }
 
 export function activate(ctx: PluginBackendContext) {
-	const records = storage(ctx);
+	const records = requireSessionData(ctx);
+	ctx.signal.throwIfAborted();
 	function session(input: Record<string, unknown>) {
 		ctx.signal.throwIfAborted();
 		const id = input.sessionId;
@@ -70,6 +71,7 @@ export function activate(ctx: PluginBackendContext) {
 		else records.write(id, { version: FORMAT, markdown: value });
 	}
 
+	const unregisterCompatibility = ctx.handle("compatibility", () => { ctx.signal.throwIfAborted(); return true; });
 	const unregisterRead = ctx.handle("read", input => {
 		const row = request(input);
 		const { id } = session(row);
@@ -153,6 +155,6 @@ export function activate(ctx: PluginBackendContext) {
 		return { name: cheatSheetWordFileName(title), base64: docx.toString("base64") };
 	});
 	return () => {
-		unregisterExport(); unregisterAppend(); unregisterDiscard(); unregisterRecovery(); unregisterSave(); unregisterRead();
+		unregisterExport(); unregisterAppend(); unregisterDiscard(); unregisterRecovery(); unregisterSave(); unregisterRead(); unregisterCompatibility();
 	};
 }

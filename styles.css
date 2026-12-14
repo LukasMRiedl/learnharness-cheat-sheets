@@ -228,17 +228,3 @@
 }
 
 /* 0.8.0 surface only. Keep the host-owned Close button clear. */
-.lh-session-cheat-sheets-cover {
-	display: flex;
-	flex-direction: column;
-	height: 100%;
-	width: min(100%, 56rem);
-	margin-inline: auto;
-}
-.lh-session-cheat-sheets-cover > h2 {
-	margin: 0;
-	padding: 0.75rem 3rem 0.75rem 0.75rem;
-	font-size: 1rem;
-	font-weight: 600;
-}
-.lh-session-cheat-sheets-cover > .lh-session-cheat-sheets { flex: 1; }
