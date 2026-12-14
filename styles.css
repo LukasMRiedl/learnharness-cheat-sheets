@@ -1,0 +1,244 @@
+.lh-session-cheat-sheets {
+	box-sizing: border-box;
+	display: flex;
+	flex-direction: column;
+	gap: 0.125rem;
+	height: 100%;
+	min-height: 0;
+	min-width: 0;
+	padding: 0.125rem 0.65rem 0.75rem 0.75rem;
+	color: var(--foreground);
+}
+.lh-session-cheat-sheets .sheet-pane {
+	flex: 1;
+	display: flex;
+	flex-direction: column;
+	gap: 0.4rem;
+	min-width: 0;
+	min-height: 0;
+}
+.lh-session-cheat-sheets-actions {
+	position: absolute;
+	inset-block-start: 0.125rem;
+	inset-inline-end: 0.65rem; /* leave the scrollbar reachable */
+	pointer-events: none;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 0.25rem;
+	z-index: 3;
+}
+/* The host's public Button supplies the ghost variant, shape and focus ring. */
+.lh-session-cheat-sheets-actions button { color: var(--muted-foreground); }
+.lh-session-cheat-sheets-actions button:hover:not(:disabled),
+.lh-session-cheat-sheets-actions button:focus-visible,
+.lh-session-cheat-sheets .sheet-find-open .sheet-find-toggle button {
+	color: var(--foreground);
+}
+/* Only the individual controls and the open Find field catch clicks.
+ * Keep the gaps and the scrollbar clickable; don't reserve a sidebar. */
+.lh-session-cheat-sheets-actions button,
+.lh-session-cheat-sheets .sheet-finder { pointer-events: auto; }
+/* Each independent action uses the same surface as the expanded Find field.
+ * When Find expands, that field alone draws the frame around its contents. */
+.lh-session-cheat-sheets-actions > span button,
+.lh-session-cheat-sheets .sheet-find-slot:not(.sheet-find-open) .sheet-find-toggle button,
+.lh-session-cheat-sheets .sheet-finder {
+	border: 1px solid var(--input);
+	border-radius: var(--radius-md, 8px);
+	background-color: var(--background);
+}
+.lh-session-cheat-sheets-actions > span button:hover:not(:disabled),
+.lh-session-cheat-sheets .sheet-find-slot:not(.sheet-find-open) .sheet-find-toggle button:hover:not(:disabled) {
+	background-color: var(--accent);
+}
+.lh-session-cheat-sheets-actions > span button:focus-visible,
+.lh-session-cheat-sheets .sheet-find-slot:not(.sheet-find-open) .sheet-find-toggle button:focus-visible {
+	border-color: var(--ring);
+}
+@container (height < 7rem) {
+	.lh-session-cheat-sheets-actions { gap: 0; }
+}
+
+.lh-session-cheat-sheets .sheet-tools {
+	display: flex;
+	align-items: center;
+	gap: 0.25rem;
+	flex-wrap: wrap;
+}
+.lh-session-cheat-sheets .sheet-status {
+	font-size: 0.75rem;
+	line-height: 1.4;
+	overflow-wrap: anywhere;
+}
+.lh-session-cheat-sheets .sheet-status:empty { display: none; }
+.lh-session-cheat-sheets .sheet-status.sheet-quiet {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	overflow: hidden;
+	clip-path: inset(50%);
+	white-space: nowrap;
+}
+.lh-session-cheat-sheets textarea {
+	box-sizing: border-box;
+	min-width: 0;
+	padding: 0.5rem;
+	border: 1px solid var(--border);
+	border-radius: 0.4rem;
+	color: var(--foreground);
+	background: var(--background);
+}
+.lh-session-cheat-sheets .sheet-find-slot { position: relative; }
+.lh-session-cheat-sheets .sheet-find-toggle { position: relative; z-index: 1; }
+.lh-session-cheat-sheets .sheet-finder {
+	box-sizing: border-box;
+	position: absolute;
+	inset-block-start: 0;
+	inset-inline-end: 0;
+	inline-size: min(20rem, calc(100cqw - 0.65rem));
+	block-size: 2rem;
+	flex-wrap: nowrap;
+	gap: 0.375rem;
+	padding: 0 2.15rem 0 0.625rem;
+	font: 0.875rem/1.35 var(--font-ui, ui-monospace, monospace);
+}
+.lh-session-cheat-sheets .sheet-finder:has(input:focus-visible) {
+	border-color: var(--ring);
+}
+.lh-session-cheat-sheets .sheet-finder input {
+	flex: 1;
+	min-width: 1.5rem;
+	padding: 0;
+	border: 0;
+	outline: none;
+	box-shadow: none;
+	background: transparent;
+	color: var(--foreground);
+	font: inherit;
+}
+.lh-session-cheat-sheets .sheet-finder input::placeholder { color: var(--muted-foreground); }
+.lh-session-cheat-sheets .sheet-finder span[aria-live] {
+	flex: none;
+	max-inline-size: 8ch;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	font-size: 0.75rem;
+	font-variant-numeric: tabular-nums;
+	color: color-mix(in oklab, var(--muted-foreground) 72%, var(--foreground));
+}
+.lh-session-cheat-sheets .sheet-finder span[aria-live]:empty { display: none; }
+@container (width < 15rem) {
+	.lh-session-cheat-sheets .sheet-finder { gap: 0.25rem; padding-inline-start: 0.5rem; }
+}
+.lh-session-cheat-sheets .sheet-preview,
+.lh-session-cheat-sheets textarea {
+	flex: 1;
+	min-height: 0;
+	overflow: auto;
+}
+.lh-session-cheat-sheets .sheet-preview { overflow-wrap: anywhere; }
+.lh-session-cheat-sheets textarea {
+	width: 100%;
+	resize: none;
+	padding: 0.65rem 0.7rem;
+	font: 0.91rem/1.65 ui-monospace, Consolas, monospace;
+	overflow-wrap: break-word;
+	tab-size: 4;
+	scrollbar-gutter: stable;
+}
+.lh-session-cheat-sheets textarea:focus-visible {
+	outline: 1px solid var(--ring, var(--foreground));
+	outline-offset: -1px;
+}
+.lh-session-cheat-sheets .sheet-status,
+.lh-session-cheat-sheets .sheet-empty {
+	color: var(--muted-foreground);
+	font-size: 0.85rem;
+}
+.lh-session-cheat-sheets .sheet-error { color: var(--destructive); }
+.lh-session-cheat-sheets [hidden] { display: none !important; }
+::highlight(lh-cheat-sheet-matches) { background-color: color-mix(in oklab, var(--primary) 25%, transparent); }
+::highlight(lh-cheat-sheet-current) { background-color: var(--primary); color: var(--primary-foreground); }
+.lh-session-cheat-sheets-added {
+	display: block;
+	width: 100%;
+	white-space: nowrap;
+	text-align: center;
+	font-size: 0.75rem;
+	line-height: 1.25;
+	color: var(--muted-foreground);
+}
+.lh-session-cheat-sheets-added button {
+	min-height: 28px;
+	padding-inline: 0.25rem;
+	border-radius: 0.375rem;
+	font: inherit;
+	color: var(--foreground);
+	text-decoration: underline;
+	text-underline-offset: 0.2em;
+	cursor: pointer;
+}
+.lh-session-cheat-sheets-added button:hover { background: var(--accent); }
+.lh-session-cheat-sheets-added button:focus-visible {
+	outline: 2px solid var(--ring, var(--foreground));
+	outline-offset: -2px;
+}
+.lh-session-cheat-sheets .sheet-preview { padding-inline-end: 0.15rem; }
+.lh-session-cheat-sheets .sheet-preview :where(h1,h2,h3) {
+	letter-spacing: -0.02em;
+	font-weight: 600;
+	line-height: 1.28;
+	text-wrap: pretty;
+}
+.lh-session-cheat-sheets .sheet-preview h1 { font-size: 1.23rem; margin-block: 0.1rem 0.55rem; }
+.lh-session-cheat-sheets .sheet-preview h2 { font-size: 1.08rem; margin-block: 1.35rem 0.4rem; }
+.lh-session-cheat-sheets .sheet-preview h3 { font-size: 0.94rem; margin-block: 0.95rem 0.35rem; }
+.lh-session-cheat-sheets .sheet-preview :where(p,li,th,td,blockquote) { font-size: 0.96rem; line-height: 1.55; }
+.lh-session-cheat-sheets .sheet-preview :where(p,blockquote) { margin-block: 0.55rem; }
+.lh-session-cheat-sheets .sheet-preview :where(th,td) { padding: 0.43rem 0.58rem; }
+.lh-session-cheat-sheets .sheet-preview table { width: 100%; margin-block: 0.4rem; }
+
+.lh-session-cheat-sheets .sheet-viewport {
+	position: relative;
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	min-width: 0;
+	min-height: 0;
+	container-type: size;
+}
+.lh-session-cheat-sheets .sheet-content { display: flow-root; }
+.lh-session-cheat-sheets .sheet-jump {
+	position: absolute;
+	left: 50%;
+	bottom: 0.5rem;
+	transform: translateX(-50%);
+	z-index: 1;
+	line-height: 0;
+}
+.lh-session-cheat-sheets .sheet-jump button {
+	border-radius: 50%;
+	background: var(--background);
+}
+.lh-session-cheat-sheets .sheet-jump button:hover { background: var(--muted); }
+@container (height < 3.25rem) or (width < 3.25rem) {
+	.lh-session-cheat-sheets .sheet-jump { display: none; }
+}
+
+/* 0.8.0 surface only. Keep the host-owned Close button clear. */
+.lh-session-cheat-sheets-cover {
+	display: flex;
+	flex-direction: column;
+	height: 100%;
+	width: min(100%, 56rem);
+	margin-inline: auto;
+}
+.lh-session-cheat-sheets-cover > h2 {
+	margin: 0;
+	padding: 0.75rem 3rem 0.75rem 0.75rem;
+	font-size: 1rem;
+	font-weight: 600;
+}
+.lh-session-cheat-sheets-cover > .lh-session-cheat-sheets { flex: 1; }

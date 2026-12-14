@@ -1,0 +1,12 @@
+{
+  "apiVersion": 1,
+  "id": "session-cheat-sheets",
+  "name": "Session Cheat Sheets",
+  "version": "0.4.0",
+  "minAppVersion": "0.8.0",
+  "description": "Keep a Markdown cheat sheet for each teaching or practice session. Search notes and export them as Markdown, Word or PDF.",
+  "author": "Lukas Riedl",
+  "main": "main.js",
+  "backend": "backend.cjs",
+  "styles": "styles.css"
+}
